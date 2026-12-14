@@ -331,7 +331,9 @@ jobs:
       - name: Defconfig (KSU + IPSet)
         run: |
           set -eu
-          DEFCONFIG="$G_KERNEL/arch/arm64/configs/gki_defconfig"
+          # This build uses MediaTek mediatek-bazel_defconfig, not gki_defconfig.
+          DEFCONFIG="$GITHUB_WORKSPACE/kernel/kernel_device_modules-6.6/arch/arm64/configs/mediatek-bazel_defconfig"
+          [ -f "$DEFCONFIG" ] || { echo "::error::MediaTek defconfig not found: $DEFCONFIG"; exit 1; }
           sed -i '/^# >>> a346e-ci$/,/^# <<< a346e-ci$/d' "$DEFCONFIG"
           echo "# >>> a346e-ci" >> "$DEFCONFIG"
           case "$KSU_VAR" in
