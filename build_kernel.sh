@@ -9,7 +9,7 @@ PRODUCT="a34x"
 DEVICE_MODULES_DIR="kernel_device_modules-6.6"
 OUT_BASE="${ROOT_DIR}/out/target/product/${PRODUCT}/obj"
 OUT_BASE_REL="../out/target/product/${PRODUCT}/obj"
-DEFCONFIG_OVERLAYS="mt6877_overlay.config mt6877_teegris_5_overlay.config disable_module_sig.config"
+DEFCONFIG_OVERLAYS="mt6877_overlay.config mt6877_teegris_5_overlay.config docker.config disable_module_sig.config"
 SIG_FRAGMENT="${DEVICE_MODULES_DIR}/kernel/configs/disable_module_sig.config"
 IDENT='[a-zA-Z_][a-zA-Z0-9_]*'
 
