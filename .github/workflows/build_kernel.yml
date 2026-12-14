@@ -26,7 +26,7 @@ on:
   pull_request:
     branches: [A346E]
 permissions:
-  contents: read
+  contents: write
   issues: write
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -277,7 +277,7 @@ jobs:
             libssl-dev libelf-dev libncurses-dev dwarves \
             lz4 zstd cpio libxml2-utils xsltproc \
             python3 python3-pip python3-setuptools python3-dev \
-            zlib1g-dev libbz2-dev liblz4-dev libzstd-dev
+            zlib1g-dev libbz2-dev liblz4-dev libzstd-dev zip
           git config --global user.email "builder@example.com"
           git config --global user.name  "Builder"
           git config --global --add safe.directory "*"
@@ -294,7 +294,8 @@ jobs:
           CUS=$([ "$CUSTOM_PATCH" = "true" ] && echo custom || echo nocustom)
           { echo "REAL_DIR=$REAL_DIR"; echo "G_KERNEL=$GITHUB_WORKSPACE/$REAL_DIR"; } >> "$GITHUB_ENV"
           echo "selinux=$SEL" >> "$GITHUB_OUTPUT"
-          echo "artifact=AnyKernel3-A346E-${KSU_VAR}-${SEL}-${CUS}" >> "$GITHUB_OUTPUT"
+          echo "artifact=AnyKernel3-A346E-${KSU_VAR}-${SEL}-${CUS}-Docker" >> "$GITHUB_OUTPUT"
+          echo "package=AnyKernel3-A346E-${KSU_VAR}-${SEL}-${CUS}-Docker.zip" >> "$GITHUB_OUTPUT"
       - name: Add KernelSU
         id: ksu
         if: env.KSU_VAR != 'NO-ROOT'
@@ -407,6 +408,24 @@ jobs:
             grep -q "SELinux permissive patch" build.log || echo "::warning::permissive requested but not confirmed in the log"
           fi
           ls -lh Image
+      - name: Verify Docker kernel configuration
+        run: |
+          set -eu
+          CONFIG=$(find out -path '*/KLEAF_OBJ/dist/.config' -type f -print -quit)
+          [ -n "$CONFIG" ] || { echo "::error::final kernel .config was not exported"; exit 1; }
+          REQUIRED="CONFIG_NAMESPACES CONFIG_PID_NS CONFIG_IPC_NS CONFIG_UTS_NS CONFIG_NET_NS CONFIG_USER_NS CONFIG_CGROUP_NS CONFIG_MEMCG CONFIG_CGROUP_PIDS CONFIG_CFS_BANDWIDTH CONFIG_OVERLAY_FS CONFIG_VETH CONFIG_BRIDGE CONFIG_BRIDGE_NETFILTER CONFIG_TUN CONFIG_NF_NAT CONFIG_IP_NF_NAT CONFIG_DEVTMPFS CONFIG_BPF_SYSCALL"
+          FAIL=0
+          for option in $REQUIRED; do
+            if grep -q "^$option=y$" "$CONFIG"; then
+              echo "OK $option=y"
+            else
+              echo "::error::$option is not enabled in final kernel config"
+              grep -E "^($option=|# $option is not set)" "$CONFIG" || true
+              FAIL=1
+            fi
+          done
+          [ "$FAIL" -eq 0 ] || exit 1
+          echo "Docker kernel configuration verified: $CONFIG"
       - name: Package AnyKernel3
         run: |
           set -eu
@@ -414,14 +433,36 @@ jobs:
           [ -f AnyKernel3/anykernel.sh ] || { echo "::error::anykernel.sh missing in $AK3_REPO"; exit 1; }
           cp -v Image AnyKernel3/Image
           rm -rf AnyKernel3/.git AnyKernel3/.github
-          ls -lh AnyKernel3
+          PACKAGE="${{ steps.meta.outputs.package }}"
+          (cd AnyKernel3 && zip -qr "../$PACKAGE" .)
+          test -s "$PACKAGE"
+          ls -lh "$PACKAGE"
       - name: Upload AnyKernel3 zip
         uses: actions/upload-artifact@v6
         with:
           name: ${{ steps.meta.outputs.artifact }}
-          path: AnyKernel3
+          path: ${{ steps.meta.outputs.package }}
           if-no-files-found: error
-          compression-level: 6
+          compression-level: 0
+      - name: Publish GitHub Release
+        if: github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: docker-${{ github.run_number }}-${{ github.run_attempt }}
+          name: "Docker-enabled A346E kernel #${{ github.run_number }}"
+          body: |
+            Automated Docker/OCI-enabled kernel build for Samsung Galaxy A34 5G (a34x).
+
+            - Kernel source branch: `A346E`
+            - KernelSU variant: `${{ env.KSU_VAR }}`
+            - SELinux mode: `${{ steps.meta.outputs.selinux }}`
+            - Docker config overlay: `docker.config`
+            - Build run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            This release contains a flashable AnyKernel3 package. Back up your boot image before flashing.
+          files: ${{ steps.meta.outputs.package }}
+          fail_on_unmatched_files: true
+          generate_release_notes: true
       - name: Upload build log (only when the build fails)
         if: failure()
         uses: actions/upload-artifact@v6
